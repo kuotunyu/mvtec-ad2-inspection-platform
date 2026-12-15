@@ -32,7 +32,21 @@ uv run python scripts/build_demo_bundle.py --output $env:INSPECTION_MODEL_ROOT
 docker compose up -d --build --wait
 ```
 
-開啟 `http://127.0.0.1:8000`。以 `docker compose down` 停止服務；只有在確定要刪除該 Compose project 的 demo database 與 artifacts 時才加上 `--volumes`。
+請使用「待覆核項目」為空的本機示範環境。開啟[建立檢測](http://127.0.0.1:8000/inspect)，選擇產品類別 `can`。從 `fixtures/public-demo/images/` 一次選取下表三張原圖，按「開始檢測」。等畫面顯示「檢測已完成」，按檔名比對結果。
+
+| 合成範例 | 預期模型判定 |
+|---|---|
+| [clean-control.png](fixtures/public-demo/images/clean-control.png) | 通過（`PASS`） |
+| [scratch-review.png](fixtures/public-demo/images/scratch-review.png) | 需要覆核（`REVIEW`） |
+| [dent-review.png](fixtures/public-demo/images/dent-review.png) | 需要覆核（`REVIEW`） |
+
+開啟「待覆核項目」。畫面一次顯示一張，刮痕圖或凹痕圖都可能先出現。記下第一張的檔名，選「不確定」再按「確認不確定」。此時應剩一張未處置。
+
+回到該批次，點選「JSON」。在報告的 `job.images` 依檔名找到剛才覆核的圖片，確認模型判定 `model_outcome` 仍為 `REVIEW`，人工處置 `human_decision` 另記為 `UNCERTAIN`。另一張待覆核圖的 `human_decision` 應為 `null`。[三圖流程測試](tests/system/test_full_workflow.py)會自動核對佇列與報告。
+
+[模擬模型](src/inspection_platform/inference/mock.py)依檔案位元組的雜湊計分。重新存圖可能改變結果。無須啟動服務也可先對照[範例清單與預期判定](fixtures/public-demo/manifest.json)及[操作動畫](docs/assets/demo-workflow.gif)。真實模型的測量結果見[八類推論紀錄](docs/assets/evidence/serving-benchmark.json)。
+
+完成後以 `docker compose down` 停止服務；只有在確定要刪除該 Compose project 的 demo database 與 artifacts 時才加上 `--volumes`。
 
 ## 運作方式
 

@@ -7,6 +7,46 @@ from inspection_platform.db.repositories import JobRepository
 from .conftest import SystemHarness
 
 
+def test_readme_demo_keeps_model_and_human_decisions_separate(
+    system_harness: SystemHarness,
+) -> None:
+    expected = {
+        "clean-control.png": "PASS",
+        "scratch-review.png": "REVIEW",
+        "dent-review.png": "REVIEW",
+    }
+    created = system_harness.upload(*expected)
+    assert system_harness.worker.process_once()
+    client = system_harness.client
+    path = f"/api/v1/jobs/{created['id']}"
+    images = client.get(path).json()["images"]
+    assert {item["filename"]: item["model_outcome"] for item in images} == expected
+    queue = client.get("/api/v1/reviews").json()
+    assert queue["total"] == 2
+    first, second = queue["items"]
+    assert {first["id"], second["id"]} == {
+        item["id"] for item in images if item["model_outcome"] == "REVIEW"
+    }
+    response = client.post(
+        f"/api/v1/reviews/{first['id']}",
+        json={"decision": "UNCERTAIN", "note": None, "expected_revision": first["revision"]},
+    )
+    assert response.status_code == 201
+    remaining = client.get("/api/v1/reviews").json()
+    assert remaining["total"] == 1
+    assert [item["id"] for item in remaining["items"]] == [second["id"]]
+    report = client.get(f"{path}/report.json")
+    assert report.status_code == 200
+    records = report.json()["job"]["images"]
+    assert len(records) == 3
+    assert {row["filename"]: row["model_outcome"] for row in records} == expected
+    assert {row["filename"]: row["human_decision"] for row in records} == {
+        "clean-control.png": None,
+        first["filename"]: "UNCERTAIN",
+        second["filename"]: None,
+    }
+
+
 def test_batch_partial_success_review_and_report(system_harness: SystemHarness) -> None:
     created = system_harness.upload("clean-control.png", "scratch-review.png", corrupt=True)
     assert system_harness.worker.process_once()
