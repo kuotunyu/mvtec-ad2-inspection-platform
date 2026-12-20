@@ -5,7 +5,7 @@
   },
   "lock_sha256": {
     "apps/web/package-lock.json": "bc0d6d4299be33e4f950a446e49ef82f6aa570c9ce66a1caa0816ff9bad73f32",
-    "uv.lock": "674698b79574c06d6c6adc1e2ac1550ff1c831feb0dc047655cba7ec0bc2cdbe"
+    "uv.lock": "4456a2e8bb744b24b7d947c73626263a148c7d531dc680d14b96b461738ac53f"
   },
   "lock_sha256_kind": "utf8-lf-canonical",
   "model_validation_status": "PRIVATE-NO-GO",
