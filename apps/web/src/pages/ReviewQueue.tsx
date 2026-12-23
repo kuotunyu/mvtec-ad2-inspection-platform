@@ -27,6 +27,13 @@ export function ReviewQueue() {
   const cancelButton = useRef<HTMLButtonElement | null>(null);
   const confirmButton = useRef<HTMLButtonElement | null>(null);
   const image = reviews.data?.items[0];
+  const imageId = image?.id;
+
+  // A refetch can replace the item on screen; its note and decision must not carry over.
+  useEffect(() => {
+    setNote("");
+    setDecision(null);
+  }, [imageId]);
 
   function choose(value: ReviewDecision) {
     trigger.current = document.activeElement as HTMLElement;
@@ -68,6 +75,7 @@ export function ReviewQueue() {
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       background?.removeAttribute("inert");
+      if (document.activeElement === document.body) trigger.current?.focus();
     };
   }, [close, decision]);
 
