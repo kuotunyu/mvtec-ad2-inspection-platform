@@ -28,6 +28,31 @@ describe("ReviewQueue", () => {
     expect(await screen.findByText("此項目已由其他操作員完成覆核")).toBeVisible();
   });
 
+  it("does not carry a note over to the next item after a conflict", async () => {
+    const next = { ...item, id: "image-2", filename: "part-02.png" };
+    const posts: { url: string; body: { note: string | null } }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      if (init.method === "POST") {
+        posts.push({ url: String(input), body: JSON.parse(String(init.body)) });
+        return new Response(JSON.stringify({ code: "review_revision_conflict", message: "This item was reviewed elsewhere", request_id: "req-1" }), { status: 409, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ items: [posts.length ? next : item], total: 1 }), { headers: { "content-type": "application/json" } });
+    }));
+    const user = userEvent.setup();
+    renderApp("/review");
+    await user.type(await screen.findByRole("textbox"), "左上有裂痕");
+    await user.click(screen.getByRole("button", { name: "不確定" }));
+    await user.click(screen.getByRole("button", { name: "確認不確定" }));
+    await screen.findAllByText(/part-02\.png/);
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "接受" }));
+    await user.click(screen.getByRole("button", { name: "確認接受" }));
+    await vi.waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[0].body.note).toBe("左上有裂痕");
+    expect(posts[1].url).toContain("image-2");
+    expect(posts[1].body.note).toBeNull();
+  });
+
   it("traps focus, supports Escape, and restores the decision trigger", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ items: [item], total: 1 }), { headers: { "content-type": "application/json" } })));
     const user = userEvent.setup();
