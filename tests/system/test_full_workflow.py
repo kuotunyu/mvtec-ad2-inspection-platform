@@ -1,8 +1,19 @@
 from __future__ import annotations
 
+import hashlib
+from io import BytesIO
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
 from pytest import MonkeyPatch
 
+from inspection_platform.contracts.models import BundleFile, ModelBundleManifest
+from inspection_platform.db.models import Prediction
 from inspection_platform.db.repositories import JobRepository
+from inspection_platform.inference.anomalib_runtime import LoadedAnomalibModel
+from inspection_platform.inference.runtime import InferenceRuntime
+from inspection_platform.registry.repository import ModelRegistry
 
 from .conftest import SystemHarness
 
@@ -45,6 +56,44 @@ def test_readme_demo_keeps_model_and_human_decisions_separate(
         first["filename"]: "UNCERTAIN",
         second["filename"]: None,
     }
+
+
+def test_dinomaly_heatmap_restores_crop_and_keeps_raw_map_hash(
+    system_harness: SystemHarness, monkeypatch: MonkeyPatch
+) -> None:
+    raw_map = np.zeros((392, 392), dtype=np.float32)
+    raw_map[:40, :40] = 1.0
+    manifest = ModelBundleManifest(
+        category="can",
+        runtime_kind="anomalib",
+        model_family="dinomaly",
+        files=(BundleFile(path="model.pt", sha256="0" * 64, size=1),),
+        preprocessing_sha256="1" * 64,
+        threshold=0.5,
+    )
+    inferencer = SimpleNamespace(
+        predict=lambda _image: SimpleNamespace(pred_score=np.asarray([0.9]), anomaly_map=raw_map)
+    )
+    monkeypatch.setattr(ModelRegistry, "register", lambda *_args: manifest)
+    monkeypatch.setattr(
+        InferenceRuntime,
+        "load",
+        staticmethod(lambda *_args, **_kwargs: LoadedAnomalibModel(manifest, inferencer)),
+    )
+    created = system_harness.upload("scratch-review.png")
+
+    assert system_harness.worker.process_once()
+
+    client = system_harness.client
+    image = client.get(f"/api/v1/jobs/{created['id']}").json()["images"][0]
+    response = client.get(f"/api/v1/artifacts/{image['id']}/anomaly-map")
+    displayed = np.asarray(Image.open(BytesIO(response.content)))
+    height, width = displayed.shape
+    assert displayed[0, 0] == 0
+    assert displayed[height * 48 // 448, width * 48 // 448] == 255
+    with client.app.state.sessions() as session:
+        payload = session.query(Prediction).one().payload
+    assert payload["anomaly_map_raw_sha256"] == hashlib.sha256(raw_map.tobytes()).hexdigest()
 
 
 def test_batch_partial_success_review_and_report(system_harness: SystemHarness) -> None:

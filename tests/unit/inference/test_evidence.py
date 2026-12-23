@@ -41,6 +41,42 @@ def test_render_spatial_evidence_rejects_invalid_maps(anomaly_map: np.ndarray) -
         render_spatial_evidence(_source(), anomaly_map)
 
 
+def _white_source(size: int) -> bytes:
+    stream = BytesIO()
+    Image.new("RGB", (size, size), "white").save(stream, format="PNG")
+    return stream.getvalue()
+
+
+def test_dinomaly_map_is_placed_inside_the_cropped_border() -> None:
+    anomaly_map = np.full((392, 392), 2.0, dtype=np.float32)
+    anomaly_map[0, 0] = 3.0
+    anomaly_map[391, 200] = 4.0
+    original = anomaly_map.copy()
+
+    rendered = render_spatial_evidence(_white_source(448), anomaly_map, model_family="dinomaly")
+
+    expected = np.zeros((448, 448), dtype=np.uint8)
+    expected[28, 28] = 127
+    expected[419, 228] = 255
+    displayed = np.asarray(Image.open(BytesIO(rendered.anomaly_map_png)))
+    np.testing.assert_array_equal(displayed, expected)
+    np.testing.assert_array_equal(anomaly_map, original)
+
+
+@pytest.mark.parametrize(
+    ("model_family", "side"),
+    [("patchcore", 392), ("efficient_ad", 392), (None, 392), ("dinomaly", 448)],
+)
+def test_uncropped_maps_are_not_padded(model_family: str | None, side: int) -> None:
+    anomaly_map = np.zeros((side, side), dtype=np.float32)
+    anomaly_map[0, 0] = 1.0
+
+    rendered = render_spatial_evidence(_white_source(side), anomaly_map, model_family=model_family)
+
+    displayed = np.asarray(Image.open(BytesIO(rendered.anomaly_map_png)))
+    assert displayed[0, 0] == 255
+
+
 def test_synthetic_evidence_rendering_does_not_require_ml_extra() -> None:
     code = r"""
 import importlib.abc
