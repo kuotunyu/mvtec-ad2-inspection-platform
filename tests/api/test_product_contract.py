@@ -39,6 +39,17 @@ def _client(tmp_path: Path) -> TestClient:
     return TestClient(create_app(settings))
 
 
+def _seed_prediction(client: TestClient, image_id: str) -> None:
+    with client.app.state.sessions() as session, session.begin():
+        session.add(
+            Prediction(
+                id="22222222-2222-2222-2222-222222222222",
+                image_id=image_id,
+                payload={"anomaly_score": 1.0, "model_outcome": "REVIEW", "threshold": 0.5},
+            )
+        )
+
+
 def _seed_review_queue(
     client: TestClient,
     *,
@@ -143,6 +154,7 @@ def test_health_models_evidence_and_review_revision_contract(tmp_path: Path) -> 
         files=[("files", ("review.png", _png(), "image/png"))],
     ).json()
     image_id = client.get(f"/api/v1/jobs/{created['id']}").json()["images"][0]["id"]
+    _seed_prediction(client, image_id)
     first = client.post(
         f"/api/v1/reviews/{image_id}",
         json={"decision": "UNCERTAIN", "note": "needs second look", "expected_revision": 0},
@@ -164,6 +176,36 @@ def test_health_models_evidence_and_review_revision_contract(tmp_path: Path) -> 
             )
         )
     assert review_audits == 1
+
+
+def test_review_is_rejected_until_a_prediction_exists(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    created = client.post(
+        "/api/v1/jobs",
+        data={"category": "can"},
+        files=[("files", ("early.png", _png(), "image/png"))],
+    ).json()
+    image_id = client.get(f"/api/v1/jobs/{created['id']}").json()["images"][0]["id"]
+    body = {"decision": "ACCEPT", "expected_revision": 0}
+
+    early = client.post(f"/api/v1/reviews/{image_id}", json=body)
+
+    assert early.status_code == 409
+    assert early.json()["code"] == "prediction_not_ready"
+    with client.app.state.sessions() as session:
+        assert session.scalar(select(func.count()).select_from(Review)) == 0
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(AuditEvent)
+                .where(AuditEvent.action == "review.recorded")
+            )
+            == 0
+        )
+
+    _seed_prediction(client, image_id)
+    assert [item["id"] for item in client.get("/api/v1/reviews").json()["items"]] == [image_id]
+    assert client.post(f"/api/v1/reviews/{image_id}", json=body).status_code == 201
 
 
 def test_review_queue_filters_pending_items_before_page_limit(tmp_path: Path) -> None:
@@ -225,6 +267,7 @@ def test_concurrent_review_revisions_return_one_conflict(tmp_path: Path) -> None
         files=[("files", ("review.png", _png(), "image/png"))],
     ).json()
     image_id = client.get(f"/api/v1/jobs/{created['id']}").json()["images"][0]["id"]
+    _seed_prediction(client, image_id)
     engine = client.app.state.sessions.kw["bind"]
     assert isinstance(engine, Engine)
     revisions_read = Barrier(2)

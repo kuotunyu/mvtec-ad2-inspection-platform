@@ -679,6 +679,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with sessions() as session, session.begin():
                 if session.get(InspectionImage, image_id) is None:
                     return _error(request, 404, "image_not_found", "Inspection image not found")
+                predicted = session.scalar(
+                    select(Prediction.id).where(Prediction.image_id == image_id)
+                )
+                if predicted is None:
+                    return _error(
+                        request,
+                        409,
+                        "prediction_not_ready",
+                        "This item has no model result to review yet",
+                    )
                 current = session.scalar(
                     select(Review)
                     .where(Review.image_id == image_id)

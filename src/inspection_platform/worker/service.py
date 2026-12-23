@@ -119,7 +119,9 @@ class WorkerService:
             try:
                 image_bytes = manifest_path.read_bytes()
                 detailed = runtime.predict_with_map(image_bytes, input_id=image.id)
-                evidence = render_spatial_evidence(image_bytes, detailed.anomaly_map)
+                evidence = render_spatial_evidence(
+                    image_bytes, detailed.anomaly_map, model_family=manifest.model_family
+                )
                 prediction = detailed.record
                 threshold = manifest.threshold if manifest.threshold is not None else 0.5
                 payload = {

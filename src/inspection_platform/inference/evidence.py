@@ -7,6 +7,10 @@ from typing import Any, cast
 
 from PIL import Image
 
+# Frozen Dinomaly preprocessing: resize to 448 x 448, then center-crop to 392 x 392.
+_DINOMALY_RESIZE = (448, 448)
+_DINOMALY_CROP = (392, 392)
+
 
 @dataclass(frozen=True)
 class SpatialEvidence:
@@ -16,14 +20,27 @@ class SpatialEvidence:
     overlay_sha256: str
 
 
-def render_spatial_evidence(image_bytes: bytes, anomaly_map: object) -> SpatialEvidence:
-    """Render a normalized map and red evidence overlay at the source resolution."""
+def render_spatial_evidence(
+    image_bytes: bytes, anomaly_map: object, *, model_family: str | None = None
+) -> SpatialEvidence:
+    """Render a normalized map and red evidence overlay at the source resolution.
+
+    A cropped Dinomaly map is first placed back into its uncropped frame, as in public evaluation.
+    """
     if isinstance(anomaly_map, Image.Image):
         grayscale = anomaly_map.convert("L")
     else:
         import numpy as np
 
         values = np.asarray(anomaly_map, dtype=np.float32)
+        if model_family == "dinomaly" and values.shape == _DINOMALY_CROP:
+            frame = np.full(_DINOMALY_RESIZE, values.min(), dtype=np.float32)
+            top, left = (
+                (full - crop) // 2
+                for full, crop in zip(_DINOMALY_RESIZE, _DINOMALY_CROP, strict=True)
+            )
+            frame[top : top + values.shape[0], left : left + values.shape[1]] = values
+            values = frame
         if values.ndim != 2 or values.size == 0 or not np.isfinite(values).all():
             raise ValueError("invalid anomaly map")
         low, high = float(values.min()), float(values.max())
