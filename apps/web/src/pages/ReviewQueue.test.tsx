@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderApp } from "../test/render";
@@ -7,6 +7,44 @@ const item = { id: "image-1", filename: "part-01.png", source_url: "/source.png"
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("ReviewQueue", () => {
+  it("labels saved decisions by image even when two images both have revision 1", async () => {
+    const images = [item, { ...item, id: "image-2", filename: "part-02.png" }, { ...item, id: "image-3", filename: "part-03.png" }];
+    const posts: string[] = [];
+    const errors = vi.spyOn(console, "error");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      if (init.method === "POST") {
+        const id = String(input).split("/").pop()!;
+        posts.push(id);
+        return Response.json({
+          image_id: id, decision: JSON.parse(String(init.body)).decision,
+          revision: 1, created_at: "2026-08-09T01:00:00Z", note: null,
+        });
+      }
+      return Response.json({ items: images.slice(posts.length), total: images.length - posts.length });
+    }));
+    const user = userEvent.setup();
+    renderApp("/review");
+    await screen.findByRole("heading", { name: item.filename });
+    for (const [choice, next] of [["拒絕", images[1]], ["接受", images[2]]] as const) {
+      await user.click(screen.getByRole("button", { name: choice }));
+      await user.click(screen.getByRole("button", { name: `確認${choice}` }));
+      await screen.findByRole("heading", { name: next.filename });
+    }
+    expect(posts).toEqual(["image-1", "image-2"]);
+    const workspace = screen.getByRole("region", { name: "人工覆核工作區" });
+    expect(within(workspace).getByText("Human：待處置")).toBeVisible();
+    const history = screen.getByRole("region", { name: "本頁已儲存的人工處置" });
+    const rows = within(history).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("part-01.png");
+    expect(rows[0]).toHaveTextContent("Human：拒絕");
+    expect(rows[1]).toHaveTextContent("part-02.png");
+    expect(rows[1]).toHaveTextContent("Human：接受");
+    expect(within(history).getAllByText("Revision 1")).toHaveLength(2);
+    expect(history).not.toHaveTextContent("part-03.png");
+    expect(errors.mock.calls.some(([message]) => String(message).includes("same key"))).toBe(false);
+  });
+
   it("does not submit a keyboard decision before confirmation", async () => {
     const requests: RequestInit[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_input: RequestInfo | URL, init: RequestInit = {}) => { requests.push(init); return new Response(JSON.stringify({ items: [item], total: 1 }), { headers: { "content-type": "application/json" } }); }));

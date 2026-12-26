@@ -91,6 +91,8 @@ export function ReviewQueue() {
       setHistory((entries) => [
         ...entries,
         {
+          imageId: image.id,
+          filename: image.filename,
           revision: result.revision,
           decision: result.decision,
           createdAt: result.created_at,

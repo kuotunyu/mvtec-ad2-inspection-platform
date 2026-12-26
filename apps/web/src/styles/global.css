@@ -245,6 +245,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .review-history { margin-top: 14px; padding: 16px 18px; background: var(--white); border: 1px solid var(--slate-300); }
 .review-history ol { padding: 0; margin-bottom: 0; list-style: none; }
 .review-history li { display: flex; gap: 16px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--slate-100); }
+.review-history-image { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .review-history time { margin-left: auto; color: var(--slate-500); font: 11px var(--mono); }
 .confirm-dialog { width: min(470px, 100%); max-height: calc(100vh - 48px); overflow: auto; overscroll-behavior: contain; padding: 24px; background: var(--white); box-shadow: var(--shadow); }
 .confirm-dialog p { margin: 10px 0 0; line-height: 1.65; }
